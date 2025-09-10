@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Singtel Board Network</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vis/4.21.0/vis.min.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    #network { height: 600px; width: 100%; border: 1px solid #ddd; margin-bottom: 10px; }
+    #controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    button { padding: 6px 10px; border-radius: 6px; border: 1px solid #cfd2d6; background: #f7f8fa; cursor: pointer; }
+    button:hover { background: #eef1f5; }
+    .pill { padding: 4px 8px; border-radius: 999px; background: #eef6ff; border: 1px solid #cfe3ff; font-size: 12px; }
+    .search-container { position: relative; display: inline-block; }
+    .suggestions { 
+      position: absolute; 
+      top: 100%; 
+      left: 0; 
+      right: 0; 
+      background: white; 
+      border: 1px solid #cfd2d6; 
+      border-top: none;
+      border-radius: 0 0 6px 6px;
+      max-height: 200px; 
+      overflow-y: auto; 
+      z-index: 1000;
+      display: none;
+    }
+    .suggestion-item { 
+      padding: 8px 12px; 
+      cursor: pointer; 
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .suggestion-item:hover { 
+      background: #f7f8fa; 
+    }
+    .suggestion-item:last-child {
+      border-bottom: none;
+    }
+    .breadcrumb-link {
+      cursor: pointer;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <h1>Board Network Diagram</h1>
+
+  <div id="controls">
+    <button onclick="resetNetwork()">Reset</button>
+    <div class="search-container">
+      <input type="text" id="searchInput" placeholder="Search for companies or directors..." style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cfd2d6; margin-left: 10px; width: 300px;">
+      <div id="suggestions" class="suggestions"></div>
+    </div>
+    <button onclick="searchAndZoom()" style="margin-left: 5px;">Go</button>
+    <span class="pill" id="statsPill">0 nodes • 0 edges visible</span>
+  </div>
+
+  <!-- Breadcrumb Trail -->
+  <div id="breadcrumb" style="margin-bottom: 10px; padding: 10px; background: #f8f9fa; border-radius: 6px; border: 1px solid #e9ecef; min-height: 20px; display: none;">
+    <strong>Current Path:</strong> <span id="breadcrumbContent"></span>
+    <button onclick="clearBreadcrumb()" style="float: right; padding: 2px 8px; font-size: 11px; border-radius: 4px; border: 1px solid #ccc; background: #fff; cursor: pointer;">Clear</button>
+  </div>
+
+  <div id="network"></div>
+
+  <script>
+    if (typeof vis === 'undefined') {
+      document.body.innerHTML = '<h1>Error: vis.js failed to load. Check your internet connection.</h1>';
+      throw new Error('vis.js library not loaded');
+    }
+
+    const nodes = new vis.DataSet([
+      { id: 'Peter Seah', label: 'Peter Seah', shape: 'ellipse', hidden: true },
+      { id: 'Goh Choon Phong', label: 'Goh Choon Phong', shape: 'ellipse', hidden: true },
+      { id: 'Simon Cheong', label: 'Simon Cheong', shape: 'ellipse', hidden: true },
+      { id: 'David John', label: 'David John', shape: 'ellipse', hidden: true },
+      { id: 'Goh Swee Chen', label: 'Goh Swee Chen', shape: 'ellipse', hidden: true },
+      { id: 'Dominic Ho', label: 'Dominic Ho', shape: 'ellipse', hidden: true },
+      { id: 'Lee Kim Shin', label: 'Lee Kim Shin', shape: 'ellipse', hidden: true },
+      { id: 'Jeanette Wong', label: 'Jeanette Wong', shape: 'ellipse', hidden: true },
+      { id: 'Yeoh Oon Jin', label: 'Yeoh Oon Jin', shape: 'ellipse', hidden: true },
+
+      { id: 'Singtel', label: 'Singtel', shape: 'box' },
+      { id: 'UOL', label: 'UOL', shape: 'box' },
+      { id: 'Seatrium', label: 'Seatrium', shape: 'box' },
+
+      { id: 'Lee Theng Kiat', label: 'Lee Theng Kiat', shape: 'ellipse', hidden: true },
+      { id: 'Yong Ying-I', label: 'Yong Ying-I', shape: 'ellipse', hidden: true },
+      { id: 'Tan Tze Gay', label: 'Tan Tze Gay', shape: 'ellipse', hidden: true },
+      { id: 'Wee Siew Kim', label: 'Wee Siew Kim', shape: 'ellipse', hidden: true },
+      { id: 'Yong Hsin Yue', label: 'Yong Hsin Yue', shape: 'ellipse', hidden: true },
+      { id: 'Gautam Banarjee', label: 'Gautam Banarjee', shape: 'ellipse', hidden: true },
+      { id: 'Lim Swee Say', label: 'Lim Swee Say', shape: 'ellipse', hidden: true },
+      { id: 'Yuen Kuan Moon', label: 'Yuen Kuan Moon', shape: 'ellipse', hidden: true },
+      { id: 'John Arthur', label: 'John Arthur', shape: 'ellipse', hidden: true },
+      { id: 'Gail Kelly', label: 'Gail Kelly', shape: 'ellipse', hidden: true },
+      { id: 'Dinesh Khanna', label: 'Dinesh Khanna', shape: 'ellipse', hidden: true },
+      { id: 'Rajeev Suri', label: 'Rajeev Suri', shape: 'ellipse', hidden: true },
+
+      // UOL Directors
+      { id: 'Wee Ee Lim', label: 'Wee Ee Lim', shape: 'ellipse', hidden: true },
+      { id: 'Liam Wee Sin', label: 'Liam Wee Sin', shape: 'ellipse', hidden: true },
+      { id: 'Wee Ee Chao', label: 'Wee Ee Chao', shape: 'ellipse', hidden: true },
+      { id: 'Lau Cheng Soon', label: 'Lau Cheng Soon', shape: 'ellipse', hidden: true },
+      { id: 'Poon Hon Thang Samuel', label: 'Poon Hon Thang Samuel', shape: 'ellipse', hidden: true },
+      { id: 'Sim Hwee Cher', label: 'Sim Hwee Cher', shape: 'ellipse', hidden: true },
+      { id: 'Lee Chin Yong Francis', label: 'Lee Chin Yong Francis', shape: 'ellipse', hidden: true },
+      { id: 'Yip Annabelle', label: 'Yip Annabelle', shape: 'ellipse', hidden: true },
+
+      // UOB‑Kay Hian Directors (new)
+      { id: 'Tang Wee Loke', label: 'Tang Wee Loke', shape: 'ellipse', hidden: true },
+      { id: 'Kuah Boon Wee', label: 'Kuah Boon Wee', shape: 'ellipse', hidden: true },
+      { id: 'Andrew Suckling', label: 'Andrew Suckling', shape: 'ellipse', hidden: true },
+      { id: 'Michael Tay', label: 'Michael Tay', shape: 'ellipse', hidden: true },
+      { id: 'Edmund Leong', label: 'Edmund Leong', shape: 'ellipse', hidden: true },
+      { id: 'Jason Leow', label: 'Jason Leow', shape: 'ellipse', hidden: true },
+      { id: 'Chan Lay Hoon', label: 'Chan Lay Hoon', shape: 'ellipse', hidden: true },
+      { id: 'Henry Hui', label: 'Henry Hui', shape: 'ellipse', hidden: true },
+
+      // UOB Ltd Directors (new)
+      { id: 'Wong Kan Seng', label: 'Wong Kan Seng', shape: 'ellipse', hidden: true },
+      { id: 'Wee Ee Cheong', label: 'Wee Ee Cheong', shape: 'ellipse', hidden: true },
+      { id: 'Michael Lien', label: 'Michael Lien', shape: 'ellipse', hidden: true },
+      { id: 'Steven Phan', label: 'Steven Phan', shape: 'ellipse', hidden: true },
+      { id: 'Chia Tai Tee', label: 'Chia Tai Tee', shape: 'ellipse', hidden: true },
+      { id: 'Dinh Ba Thanh', label: 'Dinh Ba Thanh', shape: 'ellipse', hidden: true },
+      { id: 'Teo Lay Lim', label: 'Teo Lay Lim', shape: 'ellipse', hidden: true },
+      { id: 'Ong Chong Tee', label: 'Ong Chong Tee', shape: 'ellipse', hidden: true },
+
+      // IRA Singapore Directors (new)
+      { id: 'Lai Chung Han', label: 'Lai Chung Han', shape: 'ellipse', hidden: true },
+      { id: 'Ow Fook Chuen', label: 'Ow Fook Chuen', shape: 'ellipse', hidden: true },
+      { id: 'Fazli Mansor', label: 'Fazli Mansor', shape: 'ellipse', hidden: true },
+      { id: 'Blossom Shan', label: 'Blossom Shan', shape: 'ellipse', hidden: true },
+      { id: 'Lee Yan Hong', label: 'Lee Yan Hong', shape: 'ellipse', hidden: true },
+      { id: 'Puah Kok Keong', label: 'Puah Kok Keong', shape: 'ellipse', hidden: true },
+      { id: 'Lawrence Goh', label: 'Lawrence Goh', shape: 'ellipse', hidden: true },
+      { id: 'Lee Chee Koon', label: 'Lee Chee Koon', shape: 'ellipse', hidden: true },
+      { id: 'Vincent Chong', label: 'Vincent Chong', shape: 'ellipse', hidden: true },
+      { id: 'Woo Li Fern', label: 'Woo Li Fern', shape: 'ellipse', hidden: true },
+
+      // URA Singapore Directors (new)
+      { id: 'Ow Foong Pheng', label: 'Ow Foong Pheng', shape: 'ellipse', hidden: true },
+      { id: 'Abdul Rahman', label: 'Abdul Rahman', shape: 'ellipse', hidden: true },
+      { id: 'Chong Yoke Sin', label: 'Chong Yoke Sin', shape: 'ellipse', hidden: true },
+      { id: 'Choo Oi Yee', label: 'Choo Oi Yee', shape: 'ellipse', hidden: true },
+      { id: 'Goh Thien Phong', label: 'Goh Thien Phong', shape: 'ellipse', hidden: true },
+      { id: 'Loh Chin Hua', label: 'Loh Chin Hua', shape: 'ellipse', hidden: true },
+      { id: 'Keith Tan', label: 'Keith Tan', shape: 'ellipse', hidden: true },
+      { id: 'Thang Leng Leng', label: 'Thang Leng Leng', shape: 'ellipse', hidden: true },
+      { id: 'Nina Yang', label: 'Nina Yang', shape: 'ellipse', hidden: true },
+      { id: 'Janet Young', label: 'Janet Young', shape: 'ellipse', hidden: true },
+      { id: 'Lim Eng Hwee', label: 'Lim Eng Hwee', shape: 'ellipse', hidden: true },
+
+      // Jurong Port Directors (new)
+      { id: 'Jacqueline Poh', label: 'Jacqueline Poh', shape: 'ellipse', hidden: true },
+      { id: 'Terence Seow', label: 'Terence Seow', shape: 'ellipse', hidden: true },
+      { id: 'Muthukrishnan Ramaswami', label: 'Muthukrishnan Ramaswami', shape: 'ellipse', hidden: true },
+      { id: 'Jamie Ang', label: 'Jamie Ang', shape: 'ellipse', hidden: true },
+      { id: 'Marina Chin', label: 'Marina Chin', shape: 'ellipse', hidden: true },
+      { id: 'Suree Rohan', label: 'Suree Rohan', shape: 'ellipse', hidden: true },
+      { id: 'Roger Tan', label: 'Roger Tan', shape: 'ellipse', hidden: true },
+      { id: 'David Tan', label: 'David Tan', shape: 'ellipse', hidden: true },
+
+      // 65 Equity Partners Directors (new)
+      { id: 'Kai Nargolwala', label: 'Kai Nargolwala', shape: 'ellipse', hidden: true },
+      { id: 'Chong Lee Tan', label: 'Chong Lee Tan', shape: 'ellipse', hidden: true },
+      { id: 'Kok Song Ng', label: 'Kok Song Ng', shape: 'ellipse', hidden: true },
+      { id: 'Eugene Lai', label: 'Eugene Lai', shape: 'ellipse', hidden: true },
+      { id: 'Philip Lee', label: 'Philip Lee', shape: 'ellipse', hidden: true },
+      { id: 'Jill Lee', label: 'Jill Lee', shape: 'ellipse', hidden: true },
+      { id: 'Andrew Lim', label: 'Andrew Lim', shape: 'ellipse', hidden: true },
+      { id: 'Chee Yen Gan', label: 'Chee Yen Gan', shape: 'ellipse', hidden: true },
+
+      // The Straits Trading Company Directors
+      { id: 'Chew Gek Khim', label: 'Chew Gek Khim', shape: 'ellipse', hidden: true },
+      { id: 'Chew Gek Hiang', label: 'Chew Gek Hiang', shape: 'ellipse', hidden: true },
+      { id: 'Yong David', label: 'Yong David', shape: 'ellipse', hidden: true },
+      { id: 'Chian Khong', label: 'Chian Khong', shape: 'ellipse', hidden: true },
+      { id: 'Chua Tian Chu', label: 'Chua Tian Chu', shape: 'ellipse', hidden: true },
+      { id: 'Lee Chuan Seng', label: 'Lee Chuan Seng', shape: 'ellipse', hidden: true },
+      { id: 'Ho Tian Yee', label: 'Ho Tian Yee', shape: 'ellipse', hidden: true },
+      { id: 'Lin Diaan Yi', label: 'Lin Diaan Yi', shape: 'ellipse', hidden: true },
+
+      // Singapore Land Group Directors
+      { id: 'Eu Zai Jonathon', label: 'Eu Zai Jonathon', shape: 'ellipse', hidden: true },
+      { id: 'Yu Gokongwei', label: 'Yu Gokongwei', shape: 'ellipse', hidden: true },
+      { id: 'Chng Hwee Hong', label: 'Chng Hwee Hong', shape: 'ellipse', hidden: true },
+      { id: 'Tan Kiaw Ngoh', label: 'Tan Kiaw Ngoh', shape: 'ellipse', hidden: true },
+      { id: 'Peter Sim', label: 'Peter Sim', shape: 'ellipse', hidden: true },
+      { id: 'Ng Shin Ein', label: 'Ng Shin Ein', shape: 'ellipse', hidden: true },
+      { id: 'Tan Tiong Cheng', label: 'Tan Tiong Cheng', shape: 'ellipse', hidden: true },
+
+      // Seatrium Directors
+      { id: 'Yap Chee Keong', label: 'Yap Chee Keong', shape: 'ellipse', hidden: true },
+      { id: 'Chris Ong', label: 'Chris Ong', shape: 'ellipse', hidden: true },
+      { id: 'Sarjit Singh', label: 'Sarjit Singh', shape: 'ellipse', hidden: true },
+      { id: 'Eng Aik Meng', label: 'Eng Aik Meng', shape: 'ellipse', hidden: true },
+      { id: 'Mark Gainborough', label: 'Mark Gainborough', shape: 'ellipse', hidden: true },
+      { id: 'Jan Holm', label: 'Jan Holm', shape: 'ellipse', hidden: true },
+      { id: 'Ieda Gomes', label: 'Ieda Gomes', shape: 'ellipse', hidden: true },
+      { id: 'Astrid Onsum', label: 'Astrid Onsum', shape: 'ellipse', hidden: true },
+      { id: 'Mariel Schumann', label: 'Mariel Schumann', shape: 'ellipse', hidden: true },
+
+      // Haw Par Corp Directors
+      { id: 'Lee Jee Jenny', label: 'Lee Jee Jenny', shape: 'ellipse', hidden: true },
+      { id: 'Chew Choon Soo', label: 'Chew Choon Soo', shape: 'ellipse', hidden: true },
+      { id: 'Low Weng Keong', label: 'Low Weng Keong', shape: 'ellipse', hidden: true },
+      { id: 'Ong Sim Ho', label: 'Ong Sim Ho', shape: 'ellipse', hidden: true },
+
+      // SIA Eng Directors
+      { id: 'Tan Kin Fei', label: 'Tan Kin Fei', shape: 'ellipse', hidden: true },
+      { id: 'Chua Bin Hwee', label: 'Chua Bin Hwee', shape: 'ellipse', hidden: true },
+      { id: 'Lim Kong Puay', label: 'Lim Kong Puay', shape: 'ellipse', hidden: true },
+      { id: 'Chong Chuan Neo', label: 'Chong Chuan Neo', shape: 'ellipse', hidden: true },
+      { id: 'Tan Kai Ping', label: 'Tan Kai Ping', shape: 'ellipse', hidden: true },
+      { id: 'Ng Chee Khern', label: 'Ng Chee Khern', shape: 'ellipse', hidden: true },
+      { id: 'Chin Yau Seng', label: 'Chin Yau Seng', shape: 'ellipse', hidden: true },
+
+      // DSTA Directors
+      { id: 'Melvyn Ong', label: 'Melvyn Ong', shape: 'ellipse', hidden: true },
+      { id: 'Ng Chad Son', label: 'Ng Chad Son', shape: 'ellipse', hidden: true },
+      { id: 'Aaron Beng', label: 'Aaron Beng', shape: 'ellipse', hidden: true },
+      { id: 'Cindy Khoo', label: 'Cindy Khoo', shape: 'ellipse', hidden: true },
+      { id: 'Marcus Lam', label: 'Marcus Lam', shape: 'ellipse', hidden: true },
+      { id: 'Tulika Mitra', label: 'Tulika Mitra', shape: 'ellipse', hidden: true },
+      { id: 'Elaine Ng', label: 'Elaine Ng', shape: 'ellipse', hidden: true },
+      { id: 'Siraj Omar', label: 'Siraj Omar', shape: 'ellipse', hidden: true },
+      { id: 'Shamir Rahim', label: 'Shamir Rahim', shape: 'ellipse', hidden: true },
+      { id: 'Tan Kok Yam', label: 'Tan Kok Yam', shape: 'ellipse', hidden: true },
+      { id: 'Yew Chee Leung', label: 'Yew Chee Leung', shape: 'ellipse', hidden: true },
+
+      // External orgs
+      { id: 'Temasek', label: 'Temasek', shape: 'box', hidden: true },
+      { id: 'CPF', label: 'CPF', shape: 'box', hidden: true },
+      { id: 'Ministry of Dig Dev & Info', label: 'Ministry of Dig Dev & Info', shape: 'box', hidden: true },
+      { id: 'NUHS', label: 'NUHS', shape: 'box', hidden: true },
+      { id: 'SIA Eng', label: 'SIA Eng', shape: 'box', hidden: true },
+      { id: 'Jurong Port', label: 'Jurong Port', shape: 'box', hidden: true },
+      { id: 'Nippon Paint', label: 'Nippon Paint', shape: 'box', hidden: true },
+      { id: 'Kuok Group', label: 'Kuok Group', shape: 'box', hidden: true },
+      { id: '65 equity partners', label: '65 equity partners', shape: 'box', hidden: true },
+      { id: 'SIA', label: 'SIA', shape: 'box', hidden: true },
+      { id: 'GIC', label: 'GIC', shape: 'box', hidden: true },
+      { id: 'NTUC LearningHub', label: 'NTUC LearningHub', shape: 'box', hidden: true },
+      { id: 'SIM', label: 'SIM', shape: 'box', hidden: true },
+      { id: 'DSTA', label: 'DSTA', shape: 'box', hidden: true },
+
+      // UOL Companies
+      { id: 'Pan Pacific Hotels', label: 'Pan Pacific Hotels', shape: 'box', hidden: true },
+      { id: 'Parkroyal Hotels', label: 'Parkroyal Hotels', shape: 'box', hidden: true },
+      { id: 'Far East Hospitality', label: 'Far East Hospitality', shape: 'box', hidden: true },
+      { id: 'United Industrial Corp', label: 'United Industrial Corp', shape: 'box', hidden: true },
+      { id: 'Singapore Land Group', label: 'Singapore Land Group', shape: 'box', hidden: true },
+      { id: 'UOB Ltd', label: 'UOB Ltd', shape: 'box', hidden: true },
+      { id: 'Haw Par Corp Ltd', label: 'Haw Par Corp Ltd', shape: 'box', hidden: true },
+      { id: 'UOB-Kay Hian', label: 'UOB-Kay Hian', shape: 'box', hidden: true },
+      { id: 'The Straits Trading Company', label: 'The Straits Trading Company', shape: 'box', hidden: true },
+
+      // Seatrium Companies
+      { id: 'Shangri-La Asia', label: 'Shangri-La Asia', shape: 'box', hidden: true },
+      { id: 'Sembcorp Industries', label: 'Sembcorp Industries', shape: 'box', hidden: true },
+      { id: 'Ensign Infosecurity', label: 'Ensign Infosecurity', shape: 'box', hidden: true },
+      { id: 'Singlife Holdings', label: 'Singlife Holdings', shape: 'box', hidden: true },
+      { id: 'Olam Group', label: 'Olam Group', shape: 'box', hidden: true },
+      { id: 'Maritime Port Authority Singapore', label: 'Maritime Port Authority Singapore', shape: 'box', hidden: true },
+      { id: 'IRA Singapore', label: 'IRA Singapore', shape: 'box', hidden: true },
+      { id: 'URA Singapore', label: 'URA Singapore', shape: 'box', hidden: true },
+      { id: 'SATS Ltd', label: 'SATS Ltd', shape: 'box', hidden: true },
+      { id: 'Sembcorp Marine', label: 'Sembcorp Marine', shape: 'box', hidden: true },
+      { id: 'Keppel Offshore', label: 'Keppel Offshore', shape: 'box', hidden: true },
+      { id: 'Shell', label: 'Shell', shape: 'box', hidden: true },
+      { id: 'ExxonMobil', label: 'ExxonMobil', shape: 'box', hidden: true },
+      { id: 'BP', label: 'BP', shape: 'box', hidden: true },
+      { id: 'Equinor', label: 'Equinor', shape: 'box', hidden: true },
+      { id: 'TotalEnergies', label: 'TotalEnergies', shape: 'box', hidden: true },
+      { id: 'Chevron', label: 'Chevron', shape: 'box', hidden: true },
+
+      // --- Temasek Directors ---
+      { id: 'Lim Boon Heng', label: 'Lim Boon Heng', shape: 'ellipse', hidden: true },
+      { id: 'Teo Chee Hean', label: 'Teo Chee Hean', shape: 'ellipse', hidden: true },
+      { id: 'Jenny Lee', label: 'Jenny Lee', shape: 'ellipse', hidden: true },
+      { id: 'Ong Pang Thye', label: 'Ong Pang Thye', shape: 'ellipse', hidden: true },
+      { id: 'Jim Hagemann', label: 'Jim Hagemann', shape: 'ellipse', hidden: true },
+      { id: 'Tan Chee Meng', label: 'Tan Chee Meng', shape: 'ellipse', hidden: true },
+      { id: 'Tan Chong Meng', label: 'Tan Chong Meng', shape: 'ellipse', hidden: true },
+      { id: 'Peter Voser', label: 'Peter Voser', shape: 'ellipse', hidden: true },
+      { id: 'Geoffrey Wong', label: 'Geoffrey Wong', shape: 'ellipse', hidden: true },
+      { id: 'Jaime Augusto', label: 'Jaime Augusto', shape: 'ellipse', hidden: true },
+      { id: 'Dilhan Pillay', label: 'Dilhan Pillay', shape: 'ellipse', hidden: true },
+
+      // --- GIC Directors ---
+      { id: 'Gan Kim Yong (DPM)', label: 'Gan Kim Yong (DPM)', shape: 'ellipse', hidden: true },
+      { id: 'Heng Swee Keat (Chairman)', label: 'Heng Swee Keat (Chairman)', shape: 'ellipse', hidden: true },
+      { id: 'Lim Hng Kiang', label: 'Lim Hng Kiang', shape: 'ellipse', hidden: true },
+      { id: 'Ang Kong Hua', label: 'Ang Kong Hua', shape: 'ellipse', hidden: true },
+      { id: 'Hsieh Fu Hua', label: 'Hsieh Fu Hua', shape: 'ellipse', hidden: true },
+      { id: 'Loh Boon Chye', label: 'Loh Boon Chye', shape: 'ellipse', hidden: true },
+      { id: 'Koh Boon Hwee', label: 'Koh Boon Hwee', shape: 'ellipse', hidden: true },
+      { id: 'Seck Wai Kwong', label: 'Seck Wai Kwong', shape: 'ellipse', hidden: true },
+      { id: 'Lim Chow Kiat (CEO)', label: 'Lim Chow Kiat (CEO)', shape: 'ellipse', hidden: true },
+      { id: 'Bryan Yeo (CIO)', label: 'Bryan Yeo (CIO)', shape: 'ellipse', hidden: true },
+
+      // --- NTUC LearningHub Directors ---
+      { id: 'Eugene Wong', label: 'Eugene Wong', shape: 'ellipse', hidden: true },
+      { id: 'Desmond Tan', label: 'Desmond Tan', shape: 'ellipse', hidden: true },
+      { id: 'Joyce Lee', label: 'Joyce Lee', shape: 'ellipse', hidden: true },
+      { id: 'Don Yeo', label: 'Don Yeo', shape: 'ellipse', hidden: true },
+      { id: 'Yeo Li Pheow', label: 'Yeo Li Pheow', shape: 'ellipse', hidden: true },
+      { id: 'Andy Lim', label: 'Andy Lim', shape: 'ellipse', hidden: true },
+
+      // --- Temasek Foundation Directors ---
+      { id: 'Jennie Chua (Chairman)', label: 'Jennie Chua (Chairman)', shape: 'ellipse', hidden: true },
+      { id: 'Zuraidah Abdullah', label: 'Zuraidah Abdullah', shape: 'ellipse', hidden: true },
+      { id: 'Goh Geok Khim', label: 'Goh Geok Khim', shape: 'ellipse', hidden: true },
+      { id: 'Koo Tsai Kee', label: 'Koo Tsai Kee', shape: 'ellipse', hidden: true },
+      { id: 'Benny Lim', label: 'Benny Lim', shape: 'ellipse', hidden: true },
+      { id: 'Quek See Tiat', label: 'Quek See Tiat', shape: 'ellipse', hidden: true },
+      { id: 'Arif Rachmat', label: 'Arif Rachmat', shape: 'ellipse', hidden: true },
+      { id: 'Prof Leo Tan', label: 'Prof Leo Tan', shape: 'ellipse', hidden: true },
+      { id: 'Tan Soo Nan', label: 'Tan Soo Nan', shape: 'ellipse', hidden: true },
+      { id: 'Teo Ming Kian', label: 'Teo Ming Kian', shape: 'ellipse', hidden: true },
+      { id: 'Ng Boon Heong', label: 'Ng Boon Heong', shape: 'ellipse', hidden: true },
+
+      // --- NUHS Directors ---
+      { id: 'Yeoh Khay Guan', label: 'Yeoh Khay Guan', shape: 'ellipse', hidden: true },
+      { id: 'Kenneth Mak', label: 'Kenneth Mak', shape: 'ellipse', hidden: true },
+      { id: 'Tan Eng Chye', label: 'Tan Eng Chye', shape: 'ellipse', hidden: true },
+      { id: 'Vincent Chin', label: 'Vincent Chin', shape: 'ellipse', hidden: true },
+      { id: 'Mildred Tan', label: 'Mildred Tan', shape: 'ellipse', hidden: true },
+      { id: 'Muthukrishnan', label: 'Muthukrishnan', shape: 'ellipse', hidden: true },
+      { id: 'Lim Yean Teng', label: 'Lim Yean Teng', shape: 'ellipse', hidden: true },
+      { id: 'Tracey Woon', label: 'Tracey Woon', shape: 'ellipse', hidden: true },
+      { id: 'Ishak Ismail', label: 'Ishak Ismail', shape: 'ellipse', hidden: true },
+      { id: 'Cham Hui Fong', label: 'Cham Hui Fong', shape: 'ellipse', hidden: true },
+      { id: 'Deanna Ong', label: 'Deanna Ong', shape: 'ellipse', hidden: true },
+      { id: 'Wong Heang Fine', label: 'Wong Heang Fine', shape: 'ellipse', hidden: true },
+      { id: 'James Donovan', label: 'James Donovan', shape: 'ellipse', hidden: true },
+      { id: 'Yeoh KC', label: 'Yeoh KC', shape: 'ellipse', hidden: true },
+
+      // --- CPF Directors ---
+      { id: 'Melissa Khoo (CEO)', label: 'Melissa Khoo (CEO)', shape: 'ellipse', hidden: true },
+      { id: 'Kenny Tan', label: 'Kenny Tan', shape: 'ellipse', hidden: true },
+      { id: 'Titus Lee', label: 'Titus Lee', shape: 'ellipse', hidden: true },
+      { id: 'Tan Hee Teck', label: 'Tan Hee Teck', shape: 'ellipse', hidden: true },
+      { id: 'Kohe Hasan', label: 'Kohe Hasan', shape: 'ellipse', hidden: true },
+      { id: 'K Thanaletchimi', label: 'K Thanaletchimi', shape: 'ellipse', hidden: true },
+      { id: 'Caryn Lim', label: 'Caryn Lim', shape: 'ellipse', hidden: true },
+      { id: 'Lai Wei Lin', label: 'Lai Wei Lin', shape: 'ellipse', hidden: true },
+      { id: 'Liew Tzu Mi', label: 'Liew Tzu Mi', shape: 'ellipse', hidden: true },
+      { id: 'Anthony Lim', label: 'Anthony Lim', shape: 'ellipse', hidden: true },
+      { id: 'Marcus Lim', label: 'Marcus Lim', shape: 'ellipse', hidden: true },
+      { id: 'Jessica Tan', label: 'Jessica Tan', shape: 'ellipse', hidden: true },
+      { id: 'Rowena Yeo', label: 'Rowena Yeo', shape: 'ellipse', hidden: true },
+
+      // --- GenZero Directors ---
+      { id: 'Sunny Verghese', label: 'Sunny Verghese', shape: 'ellipse', hidden: true },
+      { id: 'Peter Bakker', label: 'Peter Bakker', shape: 'ellipse', hidden: true },
+      { id: 'Steve Howard', label: 'Steve Howard', shape: 'ellipse', hidden: true },
+      { id: 'Ruth Nussbaum', label: 'Ruth Nussbaum', shape: 'ellipse', hidden: true },
+      { id: 'Alan Thompson', label: 'Alan Thompson', shape: 'ellipse', hidden: true },
+
+      // --- Additional Companies ---
+      { id: 'NTUC Enterprise Coop', label: 'NTUC Enterprise Coop', shape: 'box', hidden: true },
+      { id: 'NTUC Health for Life', label: 'NTUC Health for Life', shape: 'box', hidden: true },
+      { id: 'Philanthropy Asia Limited', label: 'Philanthropy Asia Limited', shape: 'box', hidden: true },
+      { id: 'Duke NUS Medical School', label: 'Duke NUS Medical School', shape: 'box', hidden: true },
+      { id: 'LKY School of Public Policy', label: 'LKY School of Public Policy', shape: 'box', hidden: true },
+      { id: 'SP Group', label: 'SP Group', shape: 'box', hidden: true },
+      { id: 'MOH Holdings', label: 'MOH Holdings', shape: 'box', hidden: true },
+      { id: 'PSA', label: 'PSA', shape: 'box', hidden: true },
+      { id: 'ABB Ltd', label: 'ABB Ltd', shape: 'box', hidden: true },
+      { id: 'IBM Corp', label: 'IBM Corp', shape: 'box', hidden: true },
+      { id: 'Seviora Holdings', label: 'Seviora Holdings', shape: 'box', hidden: true },
+      { id: 'Enterprise Singapore', label: 'Enterprise Singapore', shape: 'box', hidden: true },
+      { id: 'Temasek Foundation', label: 'Temasek Foundation', shape: 'box', hidden: true },
+      { id: 'GenZero', label: 'GenZero', shape: 'box', hidden: true }
+    ]);
+
+    const edges = new vis.DataSet([]);
+
+    const container = document.getElementById('network');
+    const data = { nodes, edges };
+    const options = {
+      interaction: { hover: true, navigationButtons: true, keyboard: true },
+      physics: {
+        enabled: true,
+        barnesHut: { gravitationalConstant: -2000, springLength: 150 },
+        stabilization: { iterations: 1000 }
+      },
+      nodes: {
+        font: { color: '#343434', size: 12, face: 'Arial' },
+        borderWidth: 1,
+        shadow: false,
+        color: {
+          background: '#3fa7d6',
+          border: '#155a8a',
+          highlight: { background: '#6ec6ff', border: '#155a8a' }
+        }
+      }
+    };
+
+    const network = new vis.Network(container, data, options);
+
+    const visibleDirectors = new Set();
+    // These are now generated dynamically below.
+    const companyDirectors = {};
+    const companyDirectorsVisible = {};
+
+    const directorCompanies = {
+      // Singtel Directors - already complete
+      'Lee Theng Kiat': ['Singtel','Temasek'],
+      'Yong Ying-I': ['Singtel','CPF','Ministry of Dig Dev & Info','NUHS'],
+      'Tan Tze Gay': ['Singtel','SIA Eng'],
+      'Wee Siew Kim': ['Singtel','Jurong Port','Nippon Paint','SIA Eng'],
+      'Yong Hsin Yue': ['Singtel','Kuok Group','65 equity partners'],
+      'Gautam Banarjee': ['Singtel','SIA','GIC'],
+      'Lim Swee Say': ['Singtel','NTUC LearningHub','Temasek Foundation'],
+      'Yuen Kuan Moon': ['Singtel','SIM','DSTA'],
+      'John Arthur': ['Singtel'],
+      'Gail Kelly': ['Singtel'],
+      'Dinesh Khanna': ['Singtel'],
+      'Rajeev Suri': ['Singtel'],
+
+      // SIA Directors (updated board)
+      'Peter Seah': ['SIA'],
+      'Goh Choon Phong': ['SIA'],
+      'Simon Cheong': ['SIA'],
+      'David John': ['SIA'],
+      'Goh Swee Chen': ['SIA'],
+      'Dominic Ho': ['SIA'],
+      'Lee Kim Shin': ['SIA'],
+      'Jeanette Wong': ['SIA'],
+      'Yeoh Oon Jin': ['SIA'],
+
+      // UOL Directors - updated: removed UOB Ltd from Lee Chin Yong Francis
+      'Wee Ee Lim': ['UOL','Singapore Land Group','UOB Ltd','Haw Par Corp Ltd'],
+      'Liam Wee Sin': ['UOL','Singapore Land Group'],
+      'Wee Ee Chao': ['UOL','UOB-Kay Hian','Haw Par Corp Ltd'],
+      'Lau Cheng Soon': ['UOL','The Straits Trading Company'],
+      'Poon Hon Thang Samuel': ['UOL','The Straits Trading Company'],
+      'Sim Hwee Cher': ['UOL'],
+      'Lee Chin Yong Francis': ['UOL'],
+      'Yip Annabelle': ['UOL'],
+
+      // UOB‑Kay Hian Directors (new mapping entries)
+      'Tang Wee Loke': ['UOB-Kay Hian'],
+      'Kuah Boon Wee': ['UOB-Kay Hian'],
+      'Andrew Suckling': ['UOB-Kay Hian'],
+      'Michael Tay': ['UOB-Kay Hian'],
+      'Edmund Leong': ['UOB-Kay Hian'],
+      'Jason Leow': ['UOB-Kay Hian'],
+      'Chan Lay Hoon': ['UOB-Kay Hian'],
+      'Henry Hui': ['UOB-Kay Hian'],
+
+      // UOB Ltd Directors (new mapping entries)
+      'Wong Kan Seng': ['UOB Ltd'],
+      'Wee Ee Cheong': ['UOB Ltd'],
+      'Michael Lien': ['UOB Ltd'],
+      'Steven Phan': ['UOB Ltd'],
+      'Chia Tai Tee': ['UOB Ltd'],
+      'Tracey Woon': ['UOB Ltd','NUHS'],
+      'Dinh Ba Thanh': ['UOB Ltd'],
+      'Teo Lay Lim': ['UOB Ltd'],
+      'Ong Chong Tee': ['UOB Ltd'],
+
+      // Seatrium Directors
+      'Yap Chee Keong': ['Seatrium','Shangri-La Asia','Sembcorp Industries','Ensign Infosecurity','Singlife Holdings','Olam Group'],
+      'Chris Ong': ['Seatrium','Maritime Port Authority Singapore'],
+      'Sarjit Singh': ['Seatrium','URA Singapore','CPF'],
+      'Eng Aik Meng': ['Seatrium','65 equity partners','SATS Ltd'],
+      'Mark Gainborough': ['Seatrium'],
+      'Jan Holm': ['Seatrium'],
+      'Ieda Gomes': ['Seatrium'],
+      'Astrid Onsum': ['Seatrium'],
+      'Mariel Schumann': ['Seatrium'],
+
+      // IRA Singapore Directors
+      'Lai Chung Han': ['IRA Singapore'],
+      'Ow Fook Chuen': ['IRA Singapore'],
+      'Chia Tai Tee': ['UOB Ltd','IRA Singapore'],
+      'Fazli Mansor': ['IRA Singapore'],
+      'Blossom Shan': ['IRA Singapore'],
+      'Lee Yan Hong': ['IRA Singapore'],
+      'Puah Kok Keong': ['IRA Singapore'],
+      'Lawrence Goh': ['IRA Singapore'],
+      'Lee Chee Koon': ['IRA Singapore'],
+      'Vincent Chong': ['IRA Singapore'],
+      'Woo Li Fern': ['IRA Singapore'],
+
+      // URA Singapore Directors
+      'Ow Foong Pheng': ['URA Singapore'],
+      'Abdul Rahman': ['URA Singapore'],
+      'Chong Yoke Sin': ['URA Singapore'],
+      'Choo Oi Yee': ['URA Singapore'],
+      'Goh Thien Phong': ['URA Singapore'],
+      'Loh Chin Hua': ['URA Singapore'],
+      'Keith Tan': ['URA Singapore'],
+      'Thang Leng Leng': ['URA Singapore'],
+      'Nina Yang': ['URA Singapore'],
+      'Janet Young': ['URA Singapore'],
+      'Lim Eng Hwee': ['URA Singapore'],
+
+      // Jurong Port Directors
+      'Jacqueline Poh': ['Jurong Port'],
+      'Terence Seow': ['Jurong Port'],
+      'Muthukrishnan Ramaswami': ['Jurong Port'],
+      'Vincent Chong': ['IRA Singapore','Jurong Port'],
+      'Jamie Ang': ['Jurong Port'],
+      'Marina Chin': ['Jurong Port'],
+      'Suree Rohan': ['Jurong Port'],
+      'Roger Tan': ['Jurong Port'],
+      'David Tan': ['Jurong Port'],
+
+      // 65 Equity Partners Directors (updated board)
+      'Kai Nargolwala': ['65 equity partners'],
+      'Chong Lee Tan': ['65 equity partners'],
+      'Eng Aik Meng': ['Seatrium','65 equity partners','SATS Ltd'],
+      'Kok Song Ng': ['65 equity partners'],
+      'Eugene Lai': ['65 equity partners'],
+      'Philip Lee': ['65 equity partners'],
+      'Jill Lee': ['65 equity partners'],
+      'Andrew Lim': ['65 equity partners'],
+      'Yong Hsin Yue': ['Singtel','Kuok Group','65 equity partners'],
+      'Chee Yen Gan': ['65 equity partners'],
+
+      // The Straits Trading Company Directors
+      'Chew Gek Khim': ['The Straits Trading Company'],
+      'Chew Gek Hiang': ['The Straits Trading Company'],
+      'Yong David': ['The Straits Trading Company'],
+      'Chian Khong': ['The Straits Trading Company'],
+      'Chua Tian Chu': ['The Straits Trading Company'],
+      'Lee Chuan Seng': ['The Straits Trading Company'],
+      'Ho Tian Yee': ['The Straits Trading Company'],
+      'Lin Diaan Yi': ['The Straits Trading Company'],
+
+      // Singapore Land Group Directors - already complete
+      'Eu Zai Jonathon': ['Singapore Land Group'],
+      'Yu Gokongwei': ['Singapore Land Group'],
+      'Chng Hwee Hong': ['Singapore Land Group'],
+      'Tan Kiaw Ngoh': ['Singapore Land Group'],
+      'Peter Sim': ['Singapore Land Group'],
+      'Ng Shin Ein': ['Singapore Land Group'],
+      'Tan Tiong Cheng': ['Singapore Land Group'],
+
+      // Haw Par Corp Directors - already complete
+      'Lee Jee Jenny': ['Haw Par Corp Ltd'],
+      'Chew Choon Soo': ['Haw Par Corp Ltd'],
+      'Low Weng Keong': ['Haw Par Corp Ltd'],
+      'Ong Sim Ho': ['Haw Par Corp Ltd'],
+
+      // SIA Eng Directors - already complete
+      'Tan Kin Fei': ['SIA Eng'],
+      'Chua Bin Hwee': ['SIA Eng'],
+      'Lim Kong Puay': ['SIA Eng'],
+      'Chong Chuan Neo': ['SIA Eng'],
+      'Tan Kai Ping': ['SIA Eng'],
+      'Ng Chee Khern': ['SIA Eng'],
+      'Chin Yau Seng': ['SIA Eng'],
+
+      // DSTA Directors - already complete
+      'Melvyn Ong': ['DSTA'],
+      'Ng Chad Son': ['DSTA'],
+      'Aaron Beng': ['DSTA'],
+      'Cindy Khoo': ['DSTA'],
+      'Marcus Lam': ['DSTA'],
+      'Tulika Mitra': ['DSTA'],
+      'Elaine Ng': ['DSTA'],
+      'Siraj Omar': ['DSTA'],
+      'Shamir Rahim': ['DSTA'],
+      'Tan Kok Yam': ['DSTA'],
+      'Teo Ming Kian': ['Temasek Foundation','DSTA'],
+      'Yew Chee Leung': ['DSTA'],
+
+      // GIC Directors
+      'Gan Kim Yong (DPM)': ['GIC'],
+      'Heng Swee Keat (Chairman)': ['GIC'],
+      'Lim Hng Kiang': ['GIC'],
+      'Ang Kong Hua': ['GIC'],
+      'Hsieh Fu Hua': ['GIC'],
+      'Loh Boon Chye': ['GIC'],
+      'Koh Boon Hwee': ['GIC'],
+      'Seck Wai Kwong': ['GIC'],
+      'Lim Chow Kiat (CEO)': ['GIC'],
+      'Bryan Yeo (CIO)': ['GIC'],
+
+      // NTUC LearningHub Directors
+      'Eugene Wong': ['NTUC LearningHub'],
+      'Desmond Tan': ['NTUC LearningHub'],
+      'Joyce Lee': ['NTUC LearningHub'],
+      'Don Yeo': ['NTUC LearningHub'],
+      'Yeo Li Pheow': ['NTUC LearningHub'],
+      'Andy Lim': ['NTUC LearningHub'],
+
+      // Temasek Foundation Directors
+      'Jennie Chua (Chairman)': ['Temasek Foundation'],
+      'Zuraidah Abdullah': ['Temasek Foundation'],
+      'Goh Geok Khim': ['Temasek Foundation'],
+      'Koo Tsai Kee': ['Temasek Foundation'],
+      'Benny Lim': ['Temasek Foundation'],
+      'Quek See Tiat': ['Temasek Foundation'],
+      'Arif Rachmat': ['Temasek Foundation'],
+      'Prof Leo Tan': ['Temasek Foundation'],
+      'Tan Soo Nan': ['Temasek Foundation'],
+      'Teo Ming Kian': ['Temasek Foundation'],
+      'Ng Boon Heong': ['Temasek Foundation'],
+
+      // NUHS Directors
+      'Tan Chong Meng': ['NUHS','Temasek'],
+      'Yeoh Khay Guan': ['NUHS'],
+      'Kenneth Mak': ['NUHS'],
+      'Tan Eng Chye': ['NUHS'],
+      'Vincent Chin': ['NUHS'],
+      'Mildred Tan': ['NUHS'],
+      'Muthukrishnan': ['NUHS'],
+      'Lim Yean Teng': ['NUHS'],
+      'Ishak Ismail': ['NUHS'],
+      'Cham Hui Fong': ['NUHS'],
+      'Deanna Ong': ['NUHS'],
+      'Wong Heang Fine': ['NUHS'],
+      'James Donovan': ['NUHS'],
+      'Yeoh KC': ['NUHS'],
+
+      // CPF Directors
+      'Melissa Khoo (CEO)': ['CPF'],
+      'Kenny Tan': ['CPF'],
+      'Titus Lee': ['CPF'],
+      'Tan Hee Teck': ['CPF'],
+      'Kohe Hasan': ['CPF'],
+      'K Thanaletchimi': ['CPF'],
+      'Caryn Lim': ['CPF'],
+      'Lai Wei Lin': ['CPF'],
+      'Liew Tzu Mi': ['CPF'],
+      'Anthony Lim': ['CPF'],
+      'Marcus Lim': ['CPF'],
+      'Jessica Tan': ['CPF'],
+      'Rowena Yeo': ['CPF'],
+
+      // Temasek Directors - already complete
+      'Lim Boon Heng': ['Temasek','NTUC Enterprise Coop', 'NTUC Health for Life', 'Philanthropy Asia Limited'],
+      'Teo Chee Hean': ['Temasek'],
+      'Jenny Lee': ['Temasek','Duke NUS Medical School', 'LKY School of Public Policy'],
+      'Ong Pang Thye': ['Temasek','SP Group', 'MOH Holdings'],
+      'Jim Hagemann': ['Temasek'],
+      'Tan Chee Meng': ['Temasek'],
+      'Tan Chong Meng': ['Temasek','NUHS'],
+      'Peter Voser': ['Temasek','PSA', 'ABB Ltd', 'IBM Corp'],
+      'Geoffrey Wong': ['Temasek'],
+      'Jaime Augusto': ['Temasek'],
+      'Dilhan Pillay': ['Temasek','Seviora Holdings', 'Enterprise Singapore'],
+
+      // --- GenZero Directors ---
+      'Sunny Verghese': ['GenZero'],
+      'Peter Bakker': ['GenZero'],
+      'Goh Swee Chen': ['SIA', 'GenZero'],
+      'Steve Howard': ['GenZero'],
+      'Ruth Nussbaum': ['GenZero'],
+      'Alan Thompson': ['GenZero']
+    };
+
+    // --- DYNAMIC DATA GENERATION ---
+    // companyDirectors and companyDirectorsVisible are now generated automatically.
+    // This makes directorCompanies the single source of truth for relationships.
+    Object.entries(directorCompanies).forEach(([director, companies]) => {
+      companies.forEach(company => {
+        if (!companyDirectors[company]) {
+          companyDirectors[company] = [];
+          companyDirectorsVisible[company] = false; // Also init the state tracker
+        }
+        if (!companyDirectors[company].includes(director)) {
+          companyDirectors[company].push(director);
+        }
+      });
+    });
+
+    function blueEdge(from, to) { return { from, to, arrows: 'to', color: { color: 'blue' } }; }
+    function orangeEdge(from, to) { return { from, to, arrows: 'to', color: { color: 'orange' } }; }
+
+    function updateDottedOrangeEdges(affectedCompanies) {
+      // This is much more efficient. It only updates edges for the affected companies.
+      affectedCompanies.forEach(company => {
+        const orangeEdges = edges.get({
+          filter: e => e.to === company && e.color?.color === 'orange'
+        });
+
+        const isDashed = orangeEdges.length >= 2;
+        
+        orangeEdges.forEach(edge => {
+          // Only update if the state needs to change
+          if (edge.dashes !== isDashed) {
+            edges.update({ id: edge.id, dashes: isDashed });
+          }
+        });
+      });
+    }
+
+    function resetNetwork() {
+      const initialNodes = nodes.get().map(n => ({ ...n }));
+      initialNodes.forEach(n => {
+        // Keep the main 3 companies visible on reset, hide everything else.
+        n.hidden = !['Singtel', 'UOL', 'Seatrium'].includes(n.id);
+      });
+      nodes.update(initialNodes);
+      edges.clear();
+      Object.keys(companyDirectorsVisible).forEach(c => companyDirectorsVisible[c] = false);
+      visibleDirectors.clear();
+      clearBreadcrumb();
+      
+      // Clear search input
+      document.getElementById('searchInput').value = '';
+      document.getElementById('suggestions').style.display = 'none';
+      
+      refreshStats();
+    }
+
+    function clearBreadcrumb() {
+      document.getElementById('breadcrumb').style.display = 'none';
+      document.getElementById('breadcrumbContent').innerHTML = '';
+    }
+
+    function collapseSubtree(nodeId) {
+      const childrenEdges = edges.get({ filter: e => e.from === nodeId });
+      childrenEdges.forEach(edge => {
+        const child = nodes.get(edge.to);
+        if (child) {
+          nodes.update({ id: edge.to, hidden: true });
+          edges.remove(edge.id);
+          collapseSubtree(edge.to);
+        }
+      });
+    }
+
+    function updateBreadcrumb(clickedNode, connectedNodes, connectionType) {
+      const breadcrumbDiv = document.getElementById('breadcrumb');
+      const breadcrumbContent = document.getElementById('breadcrumbContent');
+      
+      if (!connectedNodes || connectedNodes.length === 0) {
+        breadcrumbDiv.style.display = 'none';
+        return;
+      }
+
+      let content = '';
+      const nodeLabel = nodes.get(clickedNode)?.label || clickedNode;
+      
+      if (connectionType === 'directors') {
+        content = `<span class="breadcrumb-link" onclick="handleBreadcrumbClick('${clickedNode}')" style="background: #e3f2fd; padding: 2px 6px; border-radius: 4px; margin-right: 8px;">${nodeLabel}</span> → `;
+        content += connectedNodes.map(nodeId => {
+          const label = nodes.get(nodeId)?.label || nodeId;
+          return `<span class="breadcrumb-link" onclick="handleBreadcrumbClick('${nodeId}')" style="background: #fff3e0; padding: 2px 6px; border-radius: 4px; margin: 2px;">${label}</span>`;
+        }).join(', ');
+      } else if (connectionType === 'companies') {
+        content = `<span class="breadcrumb-link" onclick="handleBreadcrumbClick('${clickedNode}')" style="background: #fff3e0; padding: 2px 6px; border-radius: 4px; margin-right: 8px;">${nodeLabel}</span> → `;
+        content += connectedNodes.map(nodeId => {
+          const label = nodes.get(nodeId)?.label || nodeId;
+          return `<span class="breadcrumb-link" onclick="handleBreadcrumbClick('${nodeId}')" style="background: #e3f2fd; padding: 2px 6px; border-radius: 4px; margin: 2px;">${label}</span>`;
+        }).join(', ');
+      }
+      
+      breadcrumbContent.innerHTML = content;
+      breadcrumbDiv.style.display = 'block';
+    }
+
+    function handleBreadcrumbClick(nodeId) {
+      const node = nodes.get(nodeId);
+      if (node) {
+        toggleDirectorAndCompanyConnections(nodeId);
+      }
+    }
+
+    function toggleDirectorAndCompanyConnections(nodeId) {
+      const clickedNode = nodes.get(nodeId);
+      if (!clickedNode) return;
+
+      // --- COMPANY CLICK LOGIC ---
+      if (clickedNode.shape === 'box' && companyDirectors[nodeId]) {
+        const board = companyDirectors[nodeId];
+        const shouldShow = !companyDirectorsVisible[nodeId];
+
+        if (shouldShow) {
+          board.forEach(m => {
+            nodes.update({ id: m, hidden: false });
+            const hasOrangeEdge = edges.get({ filter: x => x.from === m && x.to === nodeId && x.color.color === 'orange' }).length > 0;
+            if (!hasOrangeEdge && !edges.get({ filter: x => x.from === nodeId && x.to === m }).length) {
+              edges.add(blueEdge(nodeId, m));
+            }
+          });
+        } else {
+          board.forEach(m => {
+            const blueEdgeToRemove = edges.get({ filter: x => x.from === nodeId && x.to === m });
+            if (blueEdgeToRemove.length) edges.remove(blueEdgeToRemove.map(e => e.id));
+            const isMemberOfOtherVisibleBoard = Object.keys(companyDirectorsVisible).some(company => company !== nodeId && companyDirectorsVisible[company] && companyDirectors[company].includes(m));
+            const hasOrangeEdges = visibleDirectors.has(m);
+            if (!isMemberOfOtherVisibleBoard && !hasOrangeEdges) {
+              nodes.update({ id: m, hidden: true });
+            }
+            if (!isMemberOfOtherVisibleBoard) {
+              collapseSubtree(m);
+              visibleDirectors.delete(m);
+            }
+          });
+        }
+        companyDirectorsVisible[nodeId] = shouldShow;
+        if (shouldShow) {
+          updateBreadcrumb(nodeId, board, 'directors');
+        } else {
+          clearBreadcrumb();
+        }
+        refreshStats();
+        return;
+      }
+
+      // --- DIRECTOR CLICK LOGIC ---
+      if (directorCompanies[nodeId]) {
+        const companies = directorCompanies[nodeId];
+        const isVisible = visibleDirectors.has(nodeId);
+
+        companies.forEach(co => {
+          const hasBlueEdge = edges.get({ filter: e => e.from === co && e.to === nodeId && e.color.color === 'blue' }).length > 0;
+          if (!hasBlueEdge) {
+            nodes.update({ id: co, hidden: isVisible });
+            if (isVisible) {
+              const rem = edges.get({ filter: x => x.from === nodeId && x.to === co });
+              if (rem.length) edges.remove(rem.map(e => e.id));
+              collapseSubtree(co);
+            } else {
+              if (!edges.get({ filter: x => x.from === nodeId && x.to === co }).length) {
+                edges.add(orangeEdge(nodeId, co));
+              }
+            }
+          }
+        });
+
+        updateDottedOrangeEdges(companies);
+        if (isVisible) {
+          visibleDirectors.delete(nodeId);
+          clearBreadcrumb();
+        } else {
+          visibleDirectors.add(nodeId);
+          const companiesForBreadcrumb = companies.filter(co => !edges.get({ filter: e => e.from === co && e.to === nodeId && e.color.color === 'blue' }).length);
+          if (companiesForBreadcrumb.length > 0) {
+            updateBreadcrumb(nodeId, companiesForBreadcrumb, 'companies');
+          }
+        }
+        if (directorCompanies[nodeId].length > 1) {
+          nodes.update({ id: nodeId, hidden: false });
+        }
+        refreshStats();
+        return;
+      }
+    }
+
+    network.on('click', function (params) {
+      if (!params?.nodes?.length) return;
+      const clickedId = params.nodes[0];
+      if (!clickedId) return;
+
+      const clickedNode = nodes.get(clickedId);
+
+      // Use the unified click handler
+      toggleDirectorAndCompanyConnections(clickedId);
+
+      // General fallback - collapse any node that has outgoing edges
+      const outgoingEdges = edges.get({ filter: e => e.from === clickedId });
+      if (outgoingEdges.length > 0 && !directorCompanies[clickedId] && !companyDirectors[clickedId]) {
+        collapseSubtree(clickedId);
+        refreshStats();
+      }
+    });
+
+    function refreshStats() {
+      const visibleNodes = nodes.get().filter(n => !n.hidden).length;
+      const visibleEdges = edges.get().length;
+      document.getElementById('statsPill').textContent = `${visibleNodes} nodes • ${visibleEdges} edges visible`;
+    }
+
+    refreshStats();
+
+    function searchAndZoom() {
+      const searchTerm = document.getElementById('searchInput').value.trim();
+      if (!searchTerm) return;
+
+      // Use regular search only
+      regularSearch(searchTerm);
+    }
+
+    function regularSearch(searchTerm) {
+      // Your existing search logic here
+      const allNodes = nodes.get();
+      const matchingNodes = allNodes.filter(node => 
+        node.label.toLowerCase().includes(searchTerm.toLowerCase())
+      );
+
+      if (matchingNodes.length === 0) {
+        alert(`No companies found matching "${searchTerm}"`);
+        return;
+      }
+
+      // If multiple matches, prefer exact matches first, then companies (boxes)
+      let targetNode = matchingNodes.find(node => 
+        node.label.toLowerCase() === searchTerm.toLowerCase()
+      );
+      
+      if (!targetNode) {
+        targetNode = matchingNodes.find(node => node.shape === 'box');
+      }
+      
+      if (!targetNode) {
+        targetNode = matchingNodes[0];
+      }
+
+      // Make the node visible
+      nodes.update({ id: targetNode.id, hidden: false });
+
+      // Focus and zoom to the node
+      network.focus(targetNode.id, {
+        scale: 1.5,
+        animation: {
+          duration: 1000,
+          easingFunction: 'easeInOutQuad'
+        }
+      });
+
+      // Check if the node is an end node (no outgoing edges in the data structures)
+      const isEndNode = !directorCompanies[targetNode.id] && !companyDirectors[targetNode.id];
+      
+      // Update breadcrumb for end nodes to show their connections
+      if (isEndNode && targetNode.shape === 'ellipse') {
+        // This is an end node director - find which companies they're connected to
+        const connectedCompanies = [];
+        
+        // Check if this director appears in any company's director list
+        Object.entries(companyDirectors).forEach(([company, directors]) => {
+          if (directors.includes(targetNode.id)) {
+            connectedCompanies.push(company);
+          }
+        });
+        
+        if (connectedCompanies.length > 0) {
+          updateBreadcrumb(targetNode.id, connectedCompanies, 'companies');
+        }
+      } else if (isEndNode && targetNode.shape === 'box') {
+        // This is an end node company - find which directors are connected to it
+        const connectedDirectors = [];
+        
+        // Check if this company appears in any director's company list
+        Object.entries(directorCompanies).forEach(([director, companies]) => {
+          if (companies.includes(targetNode.id)) {
+            connectedDirectors.push(director);
+          }
+        });
+        
+        if (connectedDirectors.length > 0) {
+          updateBreadcrumb(targetNode.id, connectedDirectors, 'directors');
+        }
+      } else if (!isEndNode) {
+        // For non-end nodes, show their direct connections if any
+        const connections = directorCompanies[targetNode.id] || companyDirectors[targetNode.id];
+        if (connections && connections.length > 0) {
+          const connectionType = targetNode.shape === 'ellipse' ? 'companies' : 'directors';
+          updateBreadcrumb(targetNode.id, connections, connectionType);
+        }
+      }
+
+      refreshStats();
+    }
+
+    // Allow Enter key to trigger search
+    document.getElementById('searchInput').addEventListener('keypress', function(e) {
+      if (e.key === 'Enter') {
+        searchAndZoom();
+      }
+    });
+
+    // Add autocomplete functionality
+    const searchInput = document.getElementById('searchInput');
+    const suggestionsDiv = document.getElementById('suggestions');
+
+    searchInput.addEventListener('input', function(e) {
+      const searchTerm = e.target.value.trim();
+      
+      if (searchTerm.length === 0) {
+        suggestionsDiv.style.display = 'none';
+        return;
+      }
+
+      // Find matching nodes
+      const allNodes = nodes.get();
+      const matchingNodes = allNodes.filter(node => 
+        node.label.toLowerCase().includes(searchTerm.toLowerCase())
+      ).slice(0, 10); // Limit to 10 suggestions
+
+      if (matchingNodes.length === 0) {
+        suggestionsDiv.style.display = 'none';
+        return;
+      }
+
+      // Sort suggestions: exact matches first, then companies (boxes), then others
+      matchingNodes.sort((a, b) => {
+        const aExact = a.label.toLowerCase() === searchTerm.toLowerCase();
+        const bExact = b.label.toLowerCase() === searchTerm.toLowerCase();
+        if (aExact && !bExact) return -1;
+        if (!aExact && bExact) return 1;
+        
+        const aIsBox = a.shape === 'box';
+        const bIsBox = b.shape === 'box';
+        if (aIsBox && !bIsBox) return -1;
+        if (!aIsBox && bIsBox) return 1;
+        
+        return a.label.localeCompare(b.label);
+      });
+
+      // Create suggestion items
+      suggestionsDiv.innerHTML = '';
+      matchingNodes.forEach(node => {
+        const suggestionItem = document.createElement('div');
+        suggestionItem.className = 'suggestion-item';
+        suggestionItem.textContent = node.label;
+        suggestionItem.addEventListener('click', function() {
+          searchInput.value = node.label;
+          suggestionsDiv.style.display = 'none';
+          searchAndZoom();
+        });
+        suggestionsDiv.appendChild(suggestionItem);
+      });
+
+      suggestionsDiv.style.display = 'block';
+    });
+
+    // Hide suggestions when clicking outside
+    document.addEventListener('click', function(e) {
+      if (!e.target.closest('.search-container')) {
+        suggestionsDiv.style.display = 'none';
+      }
+    });
+
+    // Handle keyboard navigation in suggestions
+    let selectedSuggestionIndex = -1;
+    
+    searchInput.addEventListener('keydown', function(e) {
+      const suggestionItems = suggestionsDiv.querySelectorAll('.suggestion-item');
+      
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        selectedSuggestionIndex = Math.min(selectedSuggestionIndex + 1, suggestionItems.length - 1);
+        updateSelectedSuggestion(suggestionItems);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        selectedSuggestionIndex = Math.max(selectedSuggestionIndex - 1, -1);
+        updateSelectedSuggestion(suggestionItems);
+      } else if (e.key === 'Enter' && selectedSuggestionIndex >= 0) {
+        e.preventDefault();
+        suggestionItems[selectedSuggestionIndex].click();
+      } else if (e.key === 'Escape') {
+        suggestionsDiv.style.display = 'none';
+        selectedSuggestionIndex = -1;
+      }
+    });
+
+    function updateSelectedSuggestion(suggestionItems) {
+      suggestionItems.forEach((item, index) => {
+        if (index === selectedSuggestionIndex) {
+          item.style.background = '#e6f3ff';
+        } else {
+          item.style.background = '';
+        }
+      });
+    }
+  </script>
+</body>
+</html>
